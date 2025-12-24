@@ -72,6 +72,9 @@ import System.IO.Unsafe
 
 import Data.List (sortBy)
 import Data.Ord (comparing)
+import Data.Bits
+import Data.Char
+import Data.Word
 
 -- | Primitive parser result.
 type Res# e a =
@@ -594,6 +597,16 @@ skipSome p = p *> skipMany p
 
 --------------------------------------------------------------------------------
 
+-- TODO investigate if this could speed things up:
+-- 
+-- byte :: Word8 -> Parser e ()
+-- byte (W8# x) = Parser \ _fp eob s ->
+--   case 1# <=# minusAddr# eob s of
+--     1# -> case eqWord8# x (indexWord8OffAddr# s 0#) of
+--       1# -> OK# () s
+--       _ -> Fail#
+--     _ -> Fail#
+
 -- | Parse a given 'B.ByteString'.
 --
 -- If the bytestring is statically known, consider using 'bytes' instead.
@@ -740,6 +753,40 @@ inSpan (Span s eob) (Parser f) = Parser \fp eob' s' ->
 --------------------------------------------------------------------------------
 -- Text
 
+-- | Encode a single Haskell 'Char' to a list of 'Word8' values, in UTF8 format.
+charToBytes :: Char -> [Word8]
+charToBytes = map fromIntegral . go . ord
+ where
+  go oc
+   | oc <= 0x7f       = [oc]
+
+   | oc <= 0x7ff      = [ 0xc0 + (oc `shiftR` 6)
+                        , 0x80 + oc .&. 0x3f
+                        ]
+
+   | oc <= 0xffff     = [ 0xe0 + (oc `shiftR` 12)
+                        , 0x80 + ((oc `shiftR` 6) .&. 0x3f)
+                        , 0x80 + oc .&. 0x3f
+                        ]
+   | otherwise        = [ 0xf0 + (oc `shiftR` 18)
+                        , 0x80 + ((oc `shiftR` 12) .&. 0x3f)
+                        , 0x80 + ((oc `shiftR` 6) .&. 0x3f)
+                        , 0x80 + oc .&. 0x3f
+                        ]
+
+strToBytes :: String -> [Word8]
+strToBytes = concatMap charToBytes
+{-# inline strToBytes #-}
+
+char :: Char -> Parser e ()
+char = byteString . B.pack . strToBytes . (:[])
+{-# inline char #-}
+
+-- TODO: optimize this more if necessary
+string :: String -> Parser e ()
+string = byteString . B.pack . strToBytes
+{-# inline string #-}
+
 -- | Parse any single Unicode character encoded using UTF-8 as a 'Char'.
 anyChar :: Parser e Char
 anyChar = Parser \fp eob buf -> case eqAddr# eob buf of
@@ -854,4 +901,3 @@ linesUtf8 str =
   in case runParser go str of
     OK ls _ -> ls
     _       -> error "FlatParse.Basic.linesUtf8: invalid input"
-

@@ -1,0 +1,18 @@
+cabal-version:   3.6
+name:            microflatparse
+version:         0.1.0.0
+license:         NONE
+author:          jaro
+maintainer:      git@jaro.addy.io
+build-type:      Simple
+extra-doc-files: CHANGELOG.md
+
+common warnings
+    ghc-options: -Wall
+
+library
+    import:           warnings
+    exposed-modules:  MicroFlatParse
+    build-depends:    base, bytestring
+    hs-source-dirs:   src
+    default-language: GHC2024
